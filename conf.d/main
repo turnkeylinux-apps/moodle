@@ -54,6 +54,16 @@ if [[ "$MOODLE_TAG" != "v$MOODLE_VERSION."* ]]; then
     exit 1
 fi
 
+# system locales used by Moodle to format dates and numbers: each language pack
+# names its own (en => en_AU, fr => fr_FR, it => it_IT), TurnKey generates
+# en_US only. The system default locale is not changed.
+MOODLE_LOCALES="en_AU en_GB en_US fr_BE fr_FR it_IT"
+for l in $MOODLE_LOCALES; do
+    sed -i "s/^# *\($l\.UTF-8 UTF-8\)/\1/" /etc/locale.gen
+    grep -q "^$l\.UTF-8 UTF-8" /etc/locale.gen
+done
+locale-gen
+
 # start mysql
 systemctl start mysql
 

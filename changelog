@@ -12,6 +12,10 @@ turnkey-moodle53-beta-19.1.1 (1) turnkey; urgency=low
     (https://docs.moodle.org/en/Git_for_Administrators). Install from the
     MOODLE_503_STABLE branch is kept as a comment in conf.d/main.
 
+  * Generate the system locales en_AU, en_GB, en_US, fr_BE, fr_FR and it_IT:
+    fixes "Your server does not seem to fully support the following languages"
+    for the English, French and Italian language packs.
+
   * Install Moodle's Composer dependencies (Moodle >= 5.1), as per Moodle docs.
 
   * Moodle series selected by a single variable (MOODLE_BRANCH). Apache vhost
