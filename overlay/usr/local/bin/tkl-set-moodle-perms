@@ -1,12 +1,12 @@
 #!/bin/bash
-# tkl-set-moodle-perms by Daniele Lolli (UncleDan) feat. Claude AI - Release 26.10 - 2026-10-10 13-41-32
+# tkl-set-moodle-perms by Daniele Lolli (UncleDan) feat. Claude AI - Release 26.12 - 2026-12-24 09-25-30
 # ========================================================
 # Moodle Permissions Manager - Unified Script
 # Branch independent: the permission model is the same for Moodle 4.x and 5.x
 # ========================================================
 
 # SCRIPT RELEASE INFORMATION
-SCRIPT_RELEASE="26.10"
+SCRIPT_RELEASE="26.12"
 SCRIPT_AUTHOR="Daniele Lolli (UncleDan)"
 SCRIPT_LICENSE="GPL-3.0"
 
@@ -30,6 +30,10 @@ readonly EXIT_DATAROOT_NOT_FOUND=10
 # --------------------------------------------------------
 MOODLE_DIR="/var/www/moodle"         # Moodle installation path
 MOODLEDATA_DIR="/var/moodledata"     # moodledata path
+
+# Directory holding the plugin type directories: MOODLE_DIR/public from
+# Moodle 5.1 on, MOODLE_DIR itself on older releases. Set by detect_layout.
+WEB_DIR="$MOODLE_DIR"
 
 # Provenance of the two paths: "default", "argument" or "config.php".
 # Paths not passed on the command line are read from config.php.
@@ -78,6 +82,7 @@ show_header() {
     echo "================================================================================"
     echo " Web user   : ${WWW_USER}:${WWW_GROUP}"
     echo " Moodle dir : ${MOODLE_DIR} (${MOODLE_DIR_SOURCE})"
+    [ "$WEB_DIR" != "$MOODLE_DIR" ] && echo " Web dir    : ${WEB_DIR} (Moodle 5.1+ layout)"
     echo " Data dir   : ${MOODLEDATA_DIR} (${MOODLEDATA_DIR_SOURCE})"
     if [ "$DRY_RUN" = true ]; then
         if [ "$APPLY_HARDEN" = true ]; then
@@ -147,6 +152,8 @@ show_help() {
     echo ""
     echo "Path resolution:"
     echo "  Any path not supplied on the command line is read from config.php."
+    echo "  From Moodle 5.1 on (public/ layout) the Moodle path is the directory that"
+    echo "  contains public/; if public/ itself is given or read, its parent is used."
     echo "  -mp always wins over \$CFG->dirroot, -md always wins over \$CFG->dataroot."
     echo "  config.php is read with PHP when available (ABORT_AFTER_CONFIG, so Moodle"
     echo "  is not bootstrapped), otherwise with a literal text parse."
@@ -255,6 +262,23 @@ resolve_paths_from_config() {
     fi
 }
 
+# Adapts to the code layout, looking at the files and not at the version.
+# From Moodle 5.1 on $CFG->dirroot is the public/ subdirectory, while
+# config.php, vendor/, admin/cli and .git are in its parent: MOODLE_DIR must
+# be the parent, or they would be left out of the permission model.
+detect_layout() {
+    MOODLE_DIR="${MOODLE_DIR%/}"
+    if [ "$(basename "$MOODLE_DIR")" = "public" ] \
+        && [ -f "$MOODLE_DIR/version.php" ] \
+        && [ -d "$MOODLE_DIR/../admin/cli" ]; then
+        MOODLE_DIR="$(dirname "$MOODLE_DIR")"
+    fi
+    WEB_DIR="$MOODLE_DIR"
+    if [ -f "$MOODLE_DIR/public/version.php" ]; then
+        WEB_DIR="$MOODLE_DIR/public"
+    fi
+}
+
 check_main_directories() {
     if [ ! -d "$MOODLE_DIR" ]; then
         echo "❌ ERROR: Moodle directory not found: $MOODLE_DIR"
@@ -321,7 +345,7 @@ protect_git() {
 
 # --------------------------------------------------------
 # PLUGIN TYPE DIRECTORIES
-# Paths, relative to MOODLE_DIR, that the web UI must be able to write to
+# Paths, relative to WEB_DIR, that the web UI must be able to write to
 # in order to install, update and uninstall plugins. Everything outside
 # this list stays read-only for the web service.
 # Non-existent entries are skipped, so the list is safe across branches.
@@ -332,13 +356,13 @@ PLUGIN_TYPE_DIRS=(
     "question/type" "question/behaviour" "question/format" "question/bank"
     "course/format" "availability/condition" "calendar/type"
     "message/output" "repository" "portfolio" "plagiarism" "webservice"
-    "cache/stores" "cache/locks" "contenttype" "customfield/field"
-    "dataformat" "files/converter" "gradingform"
+    "cache/stores" "cache/locks" "contentbank/contenttype" "customfield/field"
+    "dataformat" "files/converter" "grade/grading/form" "grade/penalty"
     "grade/export" "grade/import" "grade/report"
-    "h5p/h5plib" "lib/antivirus" "lib/editor"
+    "h5p/h5plib" "lib/antivirus" "lib/editor" "lib/mlbackend"
     "media/player" "payment/gateway" "search/engine" "user/profile/field"
     "communication/provider" "ai/provider" "ai/placement"
-    "mnet/service"
+    "mnet/service" "sms/gateway" "course/report"
 )
 
 apply_semi_harden() {
@@ -380,13 +404,13 @@ apply_semi_harden() {
     local skipped=0
     local ptdir
     for ptdir in "${PLUGIN_TYPE_DIRS[@]}"; do
-        if [ -d "$MOODLE_DIR/$ptdir" ]; then
-            code_find "$MOODLE_DIR/$ptdir" -type d -exec chmod 2775 {} + || {
-                echo "❌ ERROR: chmod 2775 failed on $MOODLE_DIR/$ptdir"
+        if [ -d "$WEB_DIR/$ptdir" ]; then
+            code_find "$WEB_DIR/$ptdir" -type d -exec chmod 2775 {} + || {
+                echo "❌ ERROR: chmod 2775 failed on $WEB_DIR/$ptdir"
                 exit $EXIT_CHMOD_FAILED
             }
-            code_find "$MOODLE_DIR/$ptdir" -type f -exec chmod 0664 {} + || {
-                echo "❌ ERROR: chmod 0664 failed on $MOODLE_DIR/$ptdir"
+            code_find "$WEB_DIR/$ptdir" -type f -exec chmod 0664 {} + || {
+                echo "❌ ERROR: chmod 0664 failed on $WEB_DIR/$ptdir"
                 exit $EXIT_CHMOD_FAILED
             }
             found=$((found + 1))
@@ -603,6 +627,9 @@ fi
 
 # Read from config.php any path not supplied with -mp/-md
 resolve_paths_from_config
+
+# public/ (Moodle 5.1+) or not (older releases)
+detect_layout
 
 # --------------------------------------------------------
 # EXECUTION

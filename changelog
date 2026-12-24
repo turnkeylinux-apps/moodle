@@ -1,36 +1,114 @@
-turnkey-moodle53-beta-19.0 (1) turnkey; urgency=low
+turnkey-moodle53-beta-19.1.1 (1) turnkey; urgency=low
 
   * Appliance name set to 'moodle53-beta' (lowercase letters, digits and hyphens
     only), as required by buildtasks (iso-release, bt-container,
     parse-appname-version). 'beta': personal build, not an official release.
 
-  * Update Moodle to latest upstream; MOODLE_503_STABLE (5.3+).
+  * Aligned with the official TurnKey Moodle 19.1.1.
 
-  * Moodle source code obtained exactly as per Moodle docs "Git for
-    Administrators" (https://docs.moodle.org/en/Git_for_Administrators):
-    git clone from git://git.moodle.org/moodle.git, with a local stable
-    branch tracking origin, so the site can later be updated with "git pull".
+  * Install Moodle from the latest official release tag of the 5.3 series
+    (v5.3.2 at the time of writing), as recommended for production sites by
+    Moodle docs "Git for Administrators"
+    (https://docs.moodle.org/en/Git_for_Administrators). Install from the
+    MOODLE_503_STABLE branch is kept as a comment in conf.d/main.
 
-  * Installation paths parametrized (MOODLE_PATH, MOODLE_DATA_PATH); the
-    build aborts if MOODLE_PATH already exists before cloning.
+  * Install Moodle's Composer dependencies (Moodle >= 5.1), as per Moodle docs.
 
-  * Apache vhost adapted automatically to the Moodle release: Moodle >= 5.1
+  * Moodle series selected by a single variable (MOODLE_BRANCH). Apache vhost
+    and Composer step adapted automatically to the code layout: Moodle >= 5.1
     serves 'public/', older releases serve MOODLE_PATH itself.
 
-  * Installation paths, release and commit recorded at build time in
+  * Installation paths parametrized (MOODLE_PATH, MOODLE_DATA_PATH), data
+    directory moved to /var/moodledata; the build aborts if MOODLE_PATH already
+    exists before cloning.
+
+  * Installation paths, release, tag and commit recorded at build time in
     /etc/turnkey-moodle-release; the QA test checks the installed code
     against it (no hardcoded commit or paths).
+
+  * First boot: 'cron.php --keep-alive=0' is used only if Moodle supports it
+    (4.2 and later), so that older series do not stop the inithooks.
+
+  * Git ignores file mode changes in the Moodle checkout, so the hardened
+    permissions do not show up as local changes.
 
   * Build-time MariaDB client calls use --skip-ssl (local unix socket only),
     avoiding "certificate is not yet valid" TLS errors with MariaDB 11.x.
 
-  * tkl-set-moodle-perms called with the parametrized paths (-mp/-md) at
-    build time.
+  * tkl-set-moodle-perms 26.12: adapts to the code layout, with or without
+    'public/' (Moodle 5.1+): config.php, vendor/ and .git are always covered,
+    and --semi-harden finds the plugin directories; plugin type list aligned
+    with Moodle core from 4.0 to 5.3.
 
-  * tkl-set-moodle-perms 26.10: every .git (core and plugins installed with
+  * tkl-set-moodle-perms 26.10, called with --harden and the parametrized paths
+    (-mp/-md) at build time: every .git (core and plugins installed with
     Git) is left out of the recursive changes and set to root:root 0700, so
     the web service cannot read it even without the web server rules that
     hide dot files (Git is run as root, which is not affected).
+
+ -- Daniele Lolli (UncleDan) <github@uncledan.it>  Thu, 24 Dec 2026 12:00:00 +0000
+
+turnkey-moodle-19.1.1 (1) turnkey; urgency=high
+
+  * Generate a unique machine ID when a fresh installation starts, so
+    independent installations keep distinct systemd and D-Bus identities.
+  * Preserve the destination's machine identity when restoring older
+    backups with TKLBAM 1.5.11.
+
+ -- Liraz Siri <liraz@liraz.org>  Thu, 03 Dec 2026 04:18:21 +0800
+
+turnkey-moodle-19.1 (1) turnkey; urgency=medium
+
+  * Refresh only security repositories when installing first-boot
+    security updates.
+
+ -- Liraz Siri <liraz@liraz.org>  Wed, 02 Dec 2026 15:45:00 +0000
+
+turnkey-moodle-19.0.5 (1) turnkey; urgency=medium
+
+  * Manage Hub connections, test email and request a free HTTPS certificate directly in Webmin. The Backup and Migration module shows backup status.
+  * Confconsole now shows backup progress and restore details, brings together service settings and applies Hub DNS hostname changes.
+  * TKLBAM improves interrupted restore recovery and protects Hub connection state and container-managed network files. Eligible Hub-connected servers can enable daily backups.
+  * First boot collects the administrator email once, with setup options available again through reconfiguration. Supported password prompts can generate a password.
+  * SSH allows up to six authentication attempts. Images include current security updates, including Linux 6.12.118 on ISO and Hub images.
+
+ -- Liraz Siri <liraz@liraz.org>  Mon, 23 Nov 2026 19:38:47 +0800
+
+turnkey-moodle-19.0.4 (1) turnkey; urgency=medium
+
+  * Obsolete kernels were removed from ISO and Hub images to save space.
+  * Commands such as sudo tklbam-backup work from a root shell.
+  * Webmin reads included SSH configuration files and saves changes to the effective file.
+  * Hub launches use SSH keys by default. You can enable password access during launch.
+  * Update TKLBAM to 1.5.7, preserving Docker-managed hosts files on restore.
+
+ -- Liraz Siri <liraz@liraz.org>  Fri, 20 Nov 2026 00:09:14 +0800
+
+turnkey-moodle-19.0.3 (1) turnkey; urgency=medium
+
+  * Highlights:
+    - App email delivery: Use TurnKey Hub for application email delivery.
+    - Easier Hub connection: Connect your server more easily to set up email
+      delivery, backups and DNS.
+    - HTTPS and DNS: Fix HubDNS and Let's Encrypt certificate setup and renewal.
+    - Backups: Improve backup and restore reliability in Webmin.
+    - First-boot database setup waits until MariaDB is ready.
+    - Security: Include Debian security updates.
+
+  * Technical details:
+    - Connect app email, dynamic DNS and backup setup through the Hub helper.
+    - Include the current HubDNS and certificate setup/renewal fixes.
+    - Restore backups reliably through Webmin Restore and Advanced options.
+    - Complete backups when the Webmin progress window closes.
+    - Run backup simulations locally while preserving interrupted-backup state.
+    - Include the updated Webmin backup setup and Hub approval flow.
+    - Update TKLBAM, Hub helper and console setup/status guidance.
+
+ -- Liraz Siri <liraz@liraz.org>  Sun, 15 Nov 2026 03:42:08 +0000
+
+turnkey-moodle-19.0 (1) turnkey; urgency=low
+
+  * Update Moodle to latest upstream; v5.2.2+.
 
   * Install Moodle via git clone (as per Moodle recommendation), 'moosh'
     removed.
