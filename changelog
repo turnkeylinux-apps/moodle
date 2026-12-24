@@ -16,6 +16,10 @@ turnkey-moodle53-beta-19.1.1 (1) turnkey; urgency=low
     fixes "Your server does not seem to fully support the following languages"
     for the English, French and Italian language packs.
 
+  * Configure the Moodle router (Moodle >= 5.1): Apache serves unknown URLs
+    with r.php (FallbackResource) and $CFG->routerconfigured is set; the QA test
+    checks the same URLs as Moodle's own "Router" check.
+
   * Install Moodle's Composer dependencies (Moodle >= 5.1), as per Moodle docs.
 
   * Moodle series selected by a single variable (MOODLE_BRANCH). Apache vhost
