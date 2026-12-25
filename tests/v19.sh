@@ -16,6 +16,12 @@ test -n "$MOODLE_PATH" && test -n "$MOODLE_DATA_PATH"
 pubroot=$MOODLE_PATH
 [ -d "$pubroot/public" ] && pubroot=$pubroot/public
 
+# locales needed by the Moodle language packs (generated in conf.d/main)
+locales=$(locale -a)
+for l in en_AU en_GB en_US fr_BE fr_FR it_IT; do
+    grep -qx "$l.utf8" <<<"$locales"
+done
+
 systemctl --quiet is-active apache2.service
 systemctl --quiet is-active mariadb.service
 grep -q '\[40moodle\] successfully completed' /var/log/inithooks.log

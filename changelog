@@ -7,6 +7,7 @@ turnkey-moodle-19.1.2 (1) turnkey; urgency=medium
   * Harden the permissions at the end of the build with tkl-set-moodle-perms
     26.12: code and .git are out of reach of the web service. Use
     --semi-harden to install plugins from the web interface.
+  * Generate the locales used by the English, French and Italian language packs.
   * Record the installed release in /etc/turnkey-moodle-release.
 
  -- Daniele Lolli (UncleDan) <github@uncledan.it>  Sat, 26 Dec 2026 09:00:00 +0100
