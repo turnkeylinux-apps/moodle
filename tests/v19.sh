@@ -44,22 +44,6 @@ grep -Eq '^HTTP/[^ ]+ 303([[:space:]]|$)' "$work/login.headers"
 curl "${curl_args[@]}" -L -b "$work/cookies" "$base/my/" >"$work/dashboard.html"
 grep -Eq 'login/logout\.php\?sesskey=[[:alnum:]]+' "$work/dashboard.html"
 
-# Moodle router (public/ layout only): same URLs and status codes as Moodle's
-# own check, core\check\environment\router
-if [ "$pubroot" != "$MOODLE_PATH" ]; then
-    while read -r code path; do
-        got=$(curl -ks --resolve www.example.com:443:127.0.0.1 -o /dev/null \
-            -w '%{http_code}' "$base$path")
-        [ "$got" = "$code" ] || { echo "router: $path: $got, not $code" >&2; exit 1; }
-    done <<'EOT'
-200 /core/check/controller/test
-200 /api/rest/v2/openapi.json
-404 /not/a/valid/request
-302 /lib/exampleshimroute.php
-302 /lib/exampleshimroute2.php
-EOT
-fi
-
 runuser -u www-data -- test ! -w "$pubroot/index.php"
 runuser -u www-data -- test ! -w "$MOODLE_PATH/config.php"
 runuser -u www-data -- test ! -w "$MOODLE_PATH/theme"

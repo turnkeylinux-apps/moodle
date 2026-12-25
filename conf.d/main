@@ -123,9 +123,7 @@ if [ -f public/version.php ]; then
         --classmap-authoritative --no-interaction --no-progress --no-cache
 else
     MOODLE_WEBROOT=$MOODLE_PATH
-    # the router (r.php) is configured on the "public/" layout only
-    sed -i -e "s|$MOODLE_PATH/public/|$MOODLE_PATH/|g" \
-        -e '/^ *# Moodle router:/,/^ *FallbackResource /d' \
+    sed -i "s|$MOODLE_PATH/public/|$MOODLE_PATH/|g" \
         /etc/apache2/sites-available/moodle.conf
 fi
 
@@ -191,15 +189,6 @@ sed -i "s|\$CFG->wwwroot \(.*\)|\$protocol='http://';\n\$hostname='127.0.0.1';\n
 
 # prevent setting of executable paths via Admin UI (locks down possible privilege escalation)
 sed -i "/'admin';$/ a \$CFG->preventexecpath = true;" $MOODLE_PATH/config.php
-
-# Moodle router: Apache sends unknown URLs to r.php (FallbackResource in
-# moodle.conf), tell Moodle so that it drops "/r.php" from its own URLs
-if [ "$MOODLE_WEBROOT" != "$MOODLE_PATH" ]; then
-    test -f "$MOODLE_WEBROOT/r.php"
-    grep -q '^ *FallbackResource /r\.php$' /etc/apache2/sites-available/moodle.conf
-    sed -i "/'admin';$/ a \$CFG->routerconfigured = true;" $MOODLE_PATH/config.php
-    grep -q '^\$CFG->routerconfigured = true;$' $MOODLE_PATH/config.php
-fi
 
 # set paths to utils
 mysql --skip-ssl <<EOF
