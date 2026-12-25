@@ -1,7 +1,11 @@
 #!/bin/bash -ex
 
-WEBROOT=/var/www/moodle
-DATAROOT=/var/www/moodledata
+# Moodle source code is obtained from Git as per "Git for Administrators":
+# https://docs.moodle.org/en/Git_for_Administrators
+
+# installation paths: everything below refers to these variables only
+MOODLE_PATH=/var/www/moodle
+MOODLE_DATA_PATH=/var/moodledata
 
 DB_NAME=moodle
 DB_USER=moodle
@@ -9,16 +13,55 @@ DB_PASS=$(mcookie)
 
 ADMIN_USER="admin"
 ADMIN_PASS=turnkey
-MOODLE_COMMIT=b07dd04b40ece3b2d43b2e6ec1213db2a997df7f
+
+# Moodle release to install: change MOODLE_BRANCH and the tag below to build
+# another series (list: https://github.com/moodle/moodle/branches), older ones
+# without the "public/" directory included, e.g. MOODLE_405_STABLE.
+# The version (major.minor) is derived from it:
+# MOODLE_503_STABLE => 5.3, MOODLE_405_STABLE => 4.5, MOODLE_39_STABLE => 3.9
+# NOTE: old series may also need an older PHP (see PHP_VERSION in Makefile).
+MOODLE_REPO=https://github.com/moodle/moodle.git
+MOODLE_BRANCH=MOODLE_503_STABLE
+# Tag to install, pinned with its commit so that builds are reproducible.
+# Both empty => latest stable tag of the series
+MOODLE_TAG=v5.3.2
+MOODLE_TAG_COMMIT=07e0b772dd712500fb508b6c0515da33f323b1f6
+MOODLE_VERSION=$(sed -nE 's/^MOODLE_([0-9])([0-9])_STABLE$/\1.\2/p; s/^MOODLE_([0-9])0?([0-9]{1,2})_STABLE$/\1.\2/p' <<<"$MOODLE_BRANCH")
+MOODLE_MAJOR=${MOODLE_VERSION%%.*}
+MOODLE_MINOR=${MOODLE_VERSION#*.}; MOODLE_MINOR=${MOODLE_MINOR%%.*}
+if [ -z "$MOODLE_VERSION" ]; then
+    echo "FATAL: $MOODLE_BRANCH is not a MOODLE_xxx_STABLE branch name" >&2
+    exit 1
+fi
+# check: the branch name rebuilt from the version must match MOODLE_BRANCH
+if [ "$MOODLE_MAJOR" -ge 4 ]; then
+    MOODLE_BRANCH_EXPECTED=$(printf 'MOODLE_%d%02d_STABLE' "$MOODLE_MAJOR" "$MOODLE_MINOR")
+else
+    MOODLE_BRANCH_EXPECTED="MOODLE_${MOODLE_MAJOR}${MOODLE_MINOR}_STABLE"
+fi
+test "$MOODLE_BRANCH_EXPECTED" = "$MOODLE_BRANCH"
+# value of $branch in version.php (MOODLE_503_STABLE => '503')
+MOODLE_BRANCH_NUM=${MOODLE_BRANCH//[!0-9]/}
+echo "Moodle branch $MOODLE_BRANCH => version $MOODLE_VERSION"
+
+# latest stable tag of the series (beta and rc tags are ignored)
+if [ -z "$MOODLE_TAG" ]; then
+    MOODLE_TAG=$(git ls-remote --tags --refs "$MOODLE_REPO" "v$MOODLE_VERSION.*" \
+        | sed -nE 's|^.*refs/tags/(v[0-9]+(\.[0-9]+)+)$|\1|p' | sort -V | tail -n 1)
+fi
+if [[ "$MOODLE_TAG" != "v$MOODLE_VERSION."* ]]; then
+    echo "FATAL: no valid $MOODLE_VERSION tag for $MOODLE_BRANCH: '$MOODLE_TAG'" >&2
+    exit 1
+fi
 
 # start mysql
 systemctl start mysql
 
 # create database
-mysqladmin create $DB_NAME
+mysqladmin --skip-ssl create $DB_NAME
 
 # create database user with privileges on the database
-MYSQL_BATCH="mysql --batch --execute"
+MYSQL_BATCH="mysql --skip-ssl --batch --execute"
 $MYSQL_BATCH "grant all privileges on $DB_NAME.* to $DB_USER@localhost identified by '$DB_PASS';"
 $MYSQL_BATCH "flush privileges;"
 
@@ -28,18 +71,82 @@ a2ensite moodle
 a2enmod rewrite
 a2enmod headers
 
-git init "$WEBROOT"
-git -C "$WEBROOT" remote add origin https://github.com/moodle/moodle.git
-git -C "$WEBROOT" fetch --depth 1 origin "$MOODLE_COMMIT"
-git -C "$WEBROOT" checkout --detach "$MOODLE_COMMIT"
-test "$(git -C "$WEBROOT" rev-parse HEAD)" = "$MOODLE_COMMIT"
+# get the code from Git as per Moodle docs
+# https://docs.moodle.org/en/Git_for_Administrators
+# (from GitHub over HTTPS: git.moodle.org is retiring anonymous git://)
+# abort the build if MOODLE_PATH already exists, then clone into it
+if [ -e "$MOODLE_PATH" ]; then
+    echo "FATAL: $MOODLE_PATH already exists" >&2
+    exit 1
+fi
 
-cd $WEBROOT
+# A) install from TAG: officially released version, recommended by Moodle docs
+#    for production sites
+git clone -b "$MOODLE_TAG" "$MOODLE_REPO" "$MOODLE_PATH"
+
+# B) install from BRANCH: latest weekly build of the stable branch.
+#    To use it, comment the "git clone" line in A) and uncomment these two:
+#MOODLE_TAG=
+#git clone -b "$MOODLE_BRANCH" "$MOODLE_REPO" "$MOODLE_PATH"
+
+cd "$MOODLE_PATH"
+# permissions are managed by tkl-set-moodle-perms: do not let Git see them as
+# local changes, which would get in the way of the next "git checkout"
+git config core.fileMode false
+
+# checks: HEAD is the requested tag, or the tip of the branch (install mode B)
+MOODLE_COMMIT=$(git rev-parse HEAD)
+if [ -n "$MOODLE_TAG" ]; then
+    test "$MOODLE_COMMIT" = "$(git rev-parse "refs/tags/$MOODLE_TAG^{commit}")"
+    test "$MOODLE_COMMIT" = "${MOODLE_TAG_COMMIT:-$MOODLE_COMMIT}"
+    git merge-base --is-ancestor "$MOODLE_COMMIT" "origin/$MOODLE_BRANCH"
+else
+    test "$MOODLE_COMMIT" = "$(git rev-parse "origin/$MOODLE_BRANCH")"
+    test "$(git rev-parse --abbrev-ref '@{upstream}')" = "origin/$MOODLE_BRANCH"
+fi
+
+# layout: Moodle >= 5.1 serves "public/", older releases MOODLE_PATH itself
+if [ -f public/version.php ]; then
+    MOODLE_WEBROOT=$MOODLE_PATH/public
+    # Composer dependencies, as per Moodle docs (optional up to 5.3, required
+    # from 6.0): vendor/ is outside the webroot
+    COMPOSER_ALLOW_SUPERUSER=1 composer install --no-dev \
+        --classmap-authoritative --no-interaction --no-progress --no-cache
+else
+    MOODLE_WEBROOT=$MOODLE_PATH
+    sed -i "s|$MOODLE_PATH/public/|$MOODLE_PATH/|g" \
+        /etc/apache2/sites-available/moodle.conf
+fi
+
+# checks: version.php belongs to the requested branch and version
+grep -Eq "^\\\$branch *= *'${MOODLE_BRANCH_NUM}';" "$MOODLE_WEBROOT/version.php"
+MOODLE_RELEASE=$(sed -nE "s/^\\\$release *= *'([^']*)'.*/\1/p" "$MOODLE_WEBROOT/version.php")
+if [ -n "$MOODLE_TAG" ]; then
+    # v5.3.2 => "5.3.2 (Build: ...)"; first releases may omit the ".0"
+    test "v${MOODLE_RELEASE%% *}" = "$MOODLE_TAG" \
+        || test "v${MOODLE_RELEASE%% *}.0" = "$MOODLE_TAG"
+else
+    [[ "$MOODLE_RELEASE" =~ ^"$MOODLE_VERSION"[.+\ ] ]]
+fi
+echo "Moodle ${MOODLE_TAG:-$MOODLE_BRANCH} => commit $MOODLE_COMMIT, release $MOODLE_RELEASE"
+
+# record the installed tag/branch/commit, so it can be checked later (e.g. by
+# tests); MOODLE_TAG is empty in install mode B
+cat > /etc/turnkey-moodle-release <<EOF
+MOODLE_PATH=$MOODLE_PATH
+MOODLE_DATA_PATH=$MOODLE_DATA_PATH
+MOODLE_BRANCH=$MOODLE_BRANCH
+MOODLE_TAG=$MOODLE_TAG
+MOODLE_VERSION=$MOODLE_VERSION
+MOODLE_COMMIT=$MOODLE_COMMIT
+EOF
+
+cd "$MOODLE_PATH"
 php admin/cli/install.php \
     --chmod=750 \
     --lang=en \
     --wwwroot="http://127.0.0.1" \
-    --dataroot=$DATAROOT \
+    --dataroot=$MOODLE_DATA_PATH \
     --dbtype=mariadb \
     --dbhost=localhost \
     --dbname=$DB_NAME \
@@ -57,25 +164,25 @@ php admin/cli/install.php \
 
 # Executable Moodle and theme/plugin code is root-owned. Only Moodle's data
 # directory remains writable by the web service.
-chown -R root:root "$WEBROOT"
-find "$WEBROOT" -type d -exec chmod 0755 {} +
-find "$WEBROOT" -type f -exec chmod 0644 {} +
-chown root:www-data "$WEBROOT/config.php"
-chmod 0640 "$WEBROOT/config.php"
-chown -R www-data:www-data "$DATAROOT"
-find "$DATAROOT" -type d -exec chmod 0750 {} +
-find "$DATAROOT" -type f -exec chmod 0640 {} +
+chown -R root:root "$MOODLE_PATH"
+find "$MOODLE_PATH" -type d -exec chmod 0755 {} +
+find "$MOODLE_PATH" -type f -exec chmod 0644 {} +
+chown root:www-data "$MOODLE_PATH/config.php"
+chmod 0640 "$MOODLE_PATH/config.php"
+chown -R www-data:www-data "$MOODLE_DATA_PATH"
+find "$MOODLE_DATA_PATH" -type d -exec chmod 0750 {} +
+find "$MOODLE_DATA_PATH" -type f -exec chmod 0640 {} +
 
 ## tweak config
 
 # configure moodle to use dynamic hostname and ssl (webroot)
-sed -i "s|\$CFG->wwwroot \(.*\)|\$protocol='http://';\n\$hostname='127.0.0.1';\nif (isset(\$_SERVER['HTTPS'])) { \$protocol='https://'; }\nif (isset(\$_SERVER['HTTP_HOST'])) { \$hostname=\$_SERVER['HTTP_HOST']; }\n\$CFG->wwwroot = \$protocol.\$hostname;\n|" $WEBROOT/config.php
+sed -i "s|\$CFG->wwwroot \(.*\)|\$protocol='http://';\n\$hostname='127.0.0.1';\nif (isset(\$_SERVER['HTTPS'])) { \$protocol='https://'; }\nif (isset(\$_SERVER['HTTP_HOST'])) { \$hostname=\$_SERVER['HTTP_HOST']; }\n\$CFG->wwwroot = \$protocol.\$hostname;\n|" $MOODLE_PATH/config.php
 
 # prevent setting of executable paths via Admin UI (locks down possible privilege escalation)
-sed -i "/'admin';$/ a \$CFG->preventexecpath = true;" $WEBROOT/config.php
+sed -i "/'admin';$/ a \$CFG->preventexecpath = true;" $MOODLE_PATH/config.php
 
 # set paths to utils
-mysql <<EOF
+mysql --skip-ssl <<EOF
 USE $DB_NAME;
 UPDATE config SET value = '1' WHERE name = 'loginhttps';
 UPDATE config SET value = '127.0.0.1' WHERE name = 'smtphosts';
@@ -96,10 +203,17 @@ runuser -u www-data -- php admin/cli/cfg.php \
 
 # disable user delete - removes hyped up "critical" warning
 # - see https://tracker.moodle.org/browse/MDL-67852 for more info
-mysql <<EOF
+mysql --skip-ssl <<EOF
 USE $DB_NAME;
 DELETE FROM role_capabilities WHERE capability = "tool/dataprivacy:requestdelete";
 EOF
 
 # stop mysql server
 systemctl stop  mysql
+
+# Harden permissions to production level "--harden".
+# In this mode, you cannot install plugins from the Moodle graphical interface,
+# but you have bullet proof permissions.
+# If you want to stay with “--semi-harden” to be able to install plugins
+# from the graphical interface, simply change the line below.
+tkl-set-moodle-perms --harden -mp "$MOODLE_PATH" -md "$MOODLE_DATA_PATH"

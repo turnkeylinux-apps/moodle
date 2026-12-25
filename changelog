@@ -1,3 +1,16 @@
+turnkey-moodle-19.1.2 (1) turnkey; urgency=medium
+
+  * Update Moodle from 5.2.2+ to 5.3.2, installed from its official release tag
+    with the Composer dependencies, as recommended by Moodle docs.
+  * Move the data directory out of the web tree, to /var/moodledata (new
+    installations only).
+  * Harden the permissions at the end of the build with tkl-set-moodle-perms
+    26.12: code and .git are out of reach of the web service. Use
+    --semi-harden to install plugins from the web interface.
+  * Record the installed release in /etc/turnkey-moodle-release.
+
+ -- Daniele Lolli (UncleDan) <github@uncledan.it>  Sat, 26 Dec 2026 09:00:00 +0100
+
 turnkey-moodle-19.1.1 (1) turnkey; urgency=high
 
   * Generate a unique machine ID when a fresh installation starts, so
